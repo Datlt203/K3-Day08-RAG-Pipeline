@@ -53,9 +53,9 @@ CHUNKING_METHOD = "recursive"
 # - 1024 chiều
 # - Phù hợp semantic search
 
-EMBEDDING_MODEL = "BAAI/bge-m3"
+EMBEDDING_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
-EMBEDDING_DIM = 1024
+EMBEDDING_DIM = 384
 
 
 
@@ -189,7 +189,8 @@ def embed_chunks(
 
 
     model = SentenceTransformer(
-        EMBEDDING_MODEL
+        EMBEDDING_MODEL,
+        local_files_only=True,
     )
 
 

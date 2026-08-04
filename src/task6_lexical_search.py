@@ -32,6 +32,7 @@ from .task4_chunking_indexing import (
     chunk_documents,
     load_documents,
 )
+from .task5_semantic_search import get_chroma_client
 
 # BM25 hyperparameters
 BM25_K1 = 1.5
@@ -89,7 +90,7 @@ def _load_corpus_from_chroma() -> tuple[dict, ...]:
     import chromadb
 
     try:
-        client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+        client = get_chroma_client()
         collection = client.get_collection(name=COLLECTION_NAME)
         payload = collection.get(include=["documents", "metadatas"])
     except Exception:

@@ -1,87 +1,64 @@
-"""
-Task 7 — Reranking Module.
+"""Task 7 - Reranking with Reciprocal Rank Fusion (RRF).
 
-Project:
-Trợ lý hỏi đáp luật lao động trẻ
+The main pipeline combines dense semantic retrieval and sparse BM25 retrieval:
 
-Method:
-- Reciprocal Rank Fusion (RRF)
+    RRF(d) = sum(1 / (k + rank(d)))
 
-Combine:
-- Dense Retrieval (Semantic Search - BAAI/bge-m3)
-- Sparse Retrieval (BM25 / TF-IDF)
-
-Formula:
-
-RRF(d) = Σ 1 / (k + rank(d))
-
-Default:
-k = 60
+No additional model download is required.
 """
 
-
-from typing import Optional
 import math
+import re
 
 
-
-# ============================================================
-# COSINE SIMILARITY
-# ============================================================
-
-def cosine_similarity(
-    a: list[float],
-    b: list[float]
-) -> float:
-    """
-    Tính cosine similarity giữa 2 vector.
-    """
-
-    dot = sum(
-        x*y for x, y in zip(a, b)
-    )
-
-    norm_a = math.sqrt(
-        sum(x*x for x in a)
-    )
-
-    norm_b = math.sqrt(
-        sum(x*x for x in b)
-    )
-
-
+def cosine_similarity(a: list[float], b: list[float]) -> float:
+    """Return cosine similarity between two vectors."""
+    dot = sum(x * y for x, y in zip(a, b))
+    norm_a = math.sqrt(sum(x * x for x in a))
+    norm_b = math.sqrt(sum(x * x for x in b))
     if norm_a == 0 or norm_b == 0:
         return 0.0
-
-
     return dot / (norm_a * norm_b)
 
-
-
-# ============================================================
-# CROSS ENCODER (OPTIONAL)
-# ============================================================
 
 def rerank_cross_encoder(
     query: str,
     candidates: list[dict],
-    top_k: int = 5
+    top_k: int = 5,
 ) -> list[dict]:
+    """Offline reranking fallback based on token overlap and retriever score.
 
+    The selected project method is RRF. This optional interface stays usable
+    without downloading a separate cross-encoder model.
     """
-    Optional:
-    Không dùng trong pipeline chính.
-    """
+    if not isinstance(query, str) or not query.strip():
+        return []
+    _validate_top_k(top_k)
 
-    raise NotImplementedError(
-        "Cross encoder not used. Use RRF for this project."
-    )
+    query_tokens = set(re.findall(r"\w+", query.casefold(), flags=re.UNICODE))
+    ranked = []
+    for candidate in candidates:
+        item = candidate.copy()
+        content_tokens = set(
+            re.findall(
+                r"\w+",
+                item.get("content", "").casefold(),
+                flags=re.UNICODE,
+            )
+        )
+        overlap = (
+            len(query_tokens & content_tokens) / len(query_tokens)
+            if query_tokens
+            else 0.0
+        )
+        original_score = float(item.get("score", 0.0))
+        item["score"] = 0.7 * overlap + 0.3 * original_score
+        item["rerank_method"] = "offline_overlap"
+        ranked.append(item)
 
+    ranked.sort(key=lambda item: item["score"], reverse=True)
+    return ranked[:top_k]
 
-
-# ============================================================
-# MMR RERANKING
-# ============================================================
 
 def rerank_mmr(
     query_embedding: list[float],
@@ -89,349 +66,120 @@ def rerank_mmr(
     top_k: int = 5,
     lambda_param: float = 0.7,
 ) -> list[dict]:
+    """Rerank embedded candidates with Maximal Marginal Relevance."""
+    _validate_top_k(top_k)
+    if not 0.0 <= lambda_param <= 1.0:
+        raise ValueError("lambda_param must be between 0 and 1")
 
-    """
-    Maximal Marginal Relevance.
+    selected: list[int] = []
+    remaining = [
+        index for index, item in enumerate(candidates) if item.get("embedding")
+    ]
 
-    Cân bằng:
-    - relevance
-    - diversity
-
-    """
-
-    selected = []
-
-    remaining = list(
-        range(len(candidates))
-    )
-
-
-    while (
-        len(selected) < top_k
-        and remaining
-    ):
-
-        best_idx = None
-        best_score = float("-inf")
-
-
-        for idx in remaining:
-
-            candidate = candidates[idx]
-
-
-            relevance = cosine_similarity(
-                query_embedding,
-                candidate["embedding"]
-            )
-
-
-            diversity = 0
-
-
-            for selected_idx in selected:
-
-                sim = cosine_similarity(
-                    candidate["embedding"],
-                    candidates[selected_idx]["embedding"]
+    while len(selected) < top_k and remaining:
+        best_index = max(
+            remaining,
+            key=lambda index: (
+                lambda_param
+                * cosine_similarity(
+                    query_embedding,
+                    candidates[index]["embedding"],
                 )
-
-                diversity = max(
-                    diversity,
-                    sim
+                - (1.0 - lambda_param)
+                * max(
+                    (
+                        cosine_similarity(
+                            candidates[index]["embedding"],
+                            candidates[selected_index]["embedding"],
+                        )
+                        for selected_index in selected
+                    ),
+                    default=0.0,
                 )
-
-
-            mmr_score = (
-                lambda_param * relevance
-                -
-                (1-lambda_param) * diversity
-            )
-
-
-            if mmr_score > best_score:
-
-                best_score = mmr_score
-                best_idx = idx
-
-
-
-        selected.append(best_idx)
-
-        remaining.remove(best_idx)
-
-
+            ),
+        )
+        selected.append(best_index)
+        remaining.remove(best_index)
 
     results = []
-
-
-    for idx in selected:
-
-        item = candidates[idx].copy()
-
-        item["rerank_score"] = cosine_similarity(
+    for index in selected:
+        item = candidates[index].copy()
+        item["score"] = cosine_similarity(
             query_embedding,
-            item["embedding"]
+            item["embedding"],
         )
-
+        item["rerank_method"] = "MMR"
         results.append(item)
-
-
     return results
 
-
-
-# ============================================================
-# RRF
-# ============================================================
 
 def rerank_rrf(
     ranked_lists: list[list[dict]],
     top_k: int = 5,
-    k: int = 60
+    k: int = 60,
 ) -> list[dict]:
+    """Fuse one or more ranked result lists using Reciprocal Rank Fusion."""
+    _validate_top_k(top_k)
+    if isinstance(k, bool) or not isinstance(k, int) or k < 0:
+        raise ValueError("k must be a non-negative integer")
 
-    """
-    Reciprocal Rank Fusion.
-
-
-    Input:
-
-    [
-        semantic_results,
-        bm25_results
-    ]
-
-
-    Example:
-
-    semantic:
-
-    1. Điều kiện thử việc
-    2. Hợp đồng lao động
-    3. Nghỉ phép
-
-
-    bm25:
-
-    1. Hợp đồng lao động
-    2. Nghỉ phép
-
-
-    Output:
-
-    ranking kết hợp.
-
-
-    """
-
-
-    rrf_scores = {}
-
-    document_map = {}
-
-
+    rrf_scores: dict[str, float] = {}
+    document_map: dict[str, dict] = {}
 
     for ranked_list in ranked_lists:
+        for rank, item in enumerate(ranked_list, start=1):
+            content = item.get("content", "")
+            if not content:
+                continue
+            rrf_scores[content] = rrf_scores.get(content, 0.0) + 1.0 / (k + rank)
+            # Preserve the metadata from its highest-ranked occurrence.
+            document_map.setdefault(content, item)
 
-
-        for rank, item in enumerate(
-            ranked_list,
-            start=1
-        ):
-
-
-            # dùng content làm key
-            key = item["content"]
-
-
-
-            score = 1 / (
-                k + rank
-            )
-
-
-            rrf_scores[key] = (
-                rrf_scores.get(key,0)
-                +
-                score
-            )
-
-
-
-            document_map[key] = item
-
-
-
-    # sort theo RRF score
-
-    ranked = sorted(
-        rrf_scores.items(),
-        key=lambda x:x[1],
-        reverse=True
-    )
-
-
-
+    ranked = sorted(rrf_scores.items(), key=lambda pair: pair[1], reverse=True)
     results = []
-
-
     for content, score in ranked[:top_k]:
-
         item = document_map[content].copy()
-
         item["score"] = score
-
         item["rerank_method"] = "RRF"
-
-
         results.append(item)
-
-
-
     return results
-
-
-
-
-# ============================================================
-# MAIN INTERFACE
-# ============================================================
 
 
 def rerank(
     query: str,
     candidates: list[dict],
     top_k: int = 5,
-    method: str = "rrf"
-):
-
-    """
-    Unified reranking interface.
-    """
-
+    method: str = "rrf",
+) -> list[dict]:
+    """Unified reranking interface for a single candidate list."""
+    if not isinstance(query, str) or not query.strip():
+        return []
+    if not isinstance(candidates, list):
+        raise TypeError("candidates must be a list")
+    _validate_top_k(top_k)
 
     if method == "cross_encoder":
-
-        return rerank_cross_encoder(
-            query,
-            candidates,
-            top_k
-        )
-
-
-    elif method == "mmr":
-
-        raise ValueError(
-            "MMR requires query embedding"
-        )
+        return rerank_cross_encoder(query, candidates, top_k)
+    if method == "rrf":
+        return rerank_rrf([candidates], top_k=top_k)
+    if method == "mmr":
+        raise ValueError("MMR requires a query embedding; call rerank_mmr directly")
+    raise ValueError(f"Unknown method: {method}")
 
 
-    elif method == "rrf":
-
-        raise ValueError(
-            "RRF requires multiple ranked lists"
-        )
-
-
-    else:
-
-        raise ValueError(
-            f"Unknown method {method}"
-        )
-
-
-
-# ============================================================
-# TEST
-# ============================================================
+def _validate_top_k(top_k: int) -> None:
+    if isinstance(top_k, bool) or not isinstance(top_k, int) or top_k <= 0:
+        raise ValueError("top_k must be a positive integer")
 
 
 if __name__ == "__main__":
-
-
     semantic_results = [
-
-        {
-            "content":
-            "Người lao động được ký hợp đồng lao động xác định thời hạn.",
-
-            "score":0.92,
-
-            "metadata":{
-                "source":"luat_lao_dong.md"
-            }
-
-        },
-
-
-        {
-            "content":
-            "Thời gian thử việc tối đa đối với công việc yêu cầu trình độ cao.",
-
-            "score":0.85,
-
-            "metadata":{
-                "source":"bo_luat_lao_dong.md"
-            }
-
-        },
-
-
+        {"content": "Điều kiện thử việc", "score": 0.92, "metadata": {}},
+        {"content": "Hợp đồng lao động", "score": 0.85, "metadata": {}},
     ]
-
-
-
     bm25_results = [
-
-        {
-            "content":
-            "Thời gian thử việc tối đa đối với công việc yêu cầu trình độ cao.",
-
-            "score":8.5,
-
-            "metadata":{
-                "source":"bo_luat_lao_dong.md"
-            }
-
-        },
-
-
-        {
-            "content":
-            "Người lao động được ký hợp đồng lao động xác định thời hạn.",
-
-            "score":7.8,
-
-            "metadata":{
-                "source":"luat_lao_dong.md"
-            }
-
-        }
-
+        {"content": "Hợp đồng lao động", "score": 8.5, "metadata": {}},
+        {"content": "Nghỉ phép năm", "score": 7.8, "metadata": {}},
     ]
-
-
-
-    results = rerank_rrf(
-        [
-            semantic_results,
-            bm25_results
-        ],
-
-        top_k=5
-    )
-
-
-
-    print(
-        "\n===== RRF RESULTS ====="
-    )
-
-
-    for r in results:
-
-        print(
-            f"[{r['score']:.5f}]",
-            r["content"]
-        )
+    for result in rerank_rrf([semantic_results, bm25_results]):
+        print(f"[{result['score']:.5f}] {result['content']}")
