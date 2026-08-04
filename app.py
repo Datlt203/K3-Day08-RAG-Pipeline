@@ -1,151 +1,232 @@
-"""
-RAG Chatbot — University Services (Starter Template)
-Streamlit app kết nối RAG Retrieval (Task 9) và Generation (Task 10).
+"""Streamlit UI cho University Services RAG Chatbot.
 
-Chạy:
+Chạy ứng dụng:
     streamlit run app.py
+
+Role 2 chỉ cần hoàn thiện ``generate_with_citation`` ở Task 10. UI mong đợi
+kết quả dạng ``{"answer": str, "sources": list, "retrieval_source": str}``.
 """
 
-import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import streamlit as st
 from dotenv import load_dotenv
 
-load_dotenv()
 
-# Thêm project root vào sys.path để import các task từ src/
-PROJECT_ROOT = Path(__file__).parent
+load_dotenv()
+PROJECT_ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-# =============================================================================
-# PAGE CONFIG
-# =============================================================================
-
 st.set_page_config(
-    page_title="University Services RAG Chatbot",
+    page_title="Law for young Services Assistant",
     page_icon="🎓",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# =============================================================================
-# SIDEBAR — INFO & SETTINGS
-# =============================================================================
+st.markdown(
+    """
+    <style>
+    .block-container {max-width: 1050px; padding-top: 2rem;}
+    [data-testid="stSidebar"] {border-right: 1px solid rgba(128,128,128,.2);}
+    .hero {
+        padding: 1.4rem 1.6rem; border-radius: 18px; margin-bottom: 1.25rem;
+        background: linear-gradient(120deg, #183b67 0%, #285f9e 60%, #327b91 100%);
+        color: white; box-shadow: 0 8px 24px rgba(24,59,103,.18);
+    }
+    .hero h1 {font-size: 1.8rem; margin: 0 0 .35rem; color: white;}
+    .hero p {margin: 0; opacity: .9;}
+    .source-card {
+        border-left: 3px solid #2f80a3; padding: .15rem .8rem;
+        margin: .7rem 0 1rem; color: inherit;
+    }
+    .source-meta {font-size: .82rem; opacity: .72; margin-bottom: .35rem;}
+    .source-text {font-size: .9rem; line-height: 1.45;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+SUGGESTIONS = [
+    "Thời gian thử việc tối đa đối với công việc yêu cầu trình độ đại học là bao lâu?",
+    "Tiền lương trong thời gian thử việc tối thiểu bằng bao nhiêu phần trăm lương chính thức?",
+    "Người lao động có được ký hợp đồng lao động với nhiều công ty cùng lúc không?",
+    "Người lao động làm việc đủ 12 tháng được nghỉ hằng năm bao nhiêu ngày?",
+    "Nếu chưa làm đủ 12 tháng thì số ngày nghỉ hằng năm được tính như thế nào?",
+]
+
+
+def initialize_state() -> None:
+    """Khởi tạo dữ liệu hội thoại một lần cho mỗi phiên truy cập."""
+    st.session_state.setdefault("messages", [])
+    st.session_state.setdefault("pending_query", None)
+
+
+def normalize_response(response: Any) -> tuple[str, list[dict], str]:
+    """Chuẩn hoá output Task 10 và báo lỗi rõ nếu interface bị thay đổi."""
+    if not isinstance(response, dict):
+        raise TypeError("Task 10 phải trả về một dictionary.")
+
+    answer = str(response.get("answer") or "Tôi chưa tìm thấy câu trả lời phù hợp.")
+    sources = response.get("sources") or []
+    if not isinstance(sources, list):
+        sources = []
+    retrieval_source = str(response.get("retrieval_source") or "unknown")
+    return answer, sources, retrieval_source
+
+
+def source_label(source: dict, index: int) -> str:
+    metadata = source.get("metadata") or {}
+    return str(
+        metadata.get("title")
+        or metadata.get("source")
+        or metadata.get("file_name")
+        or f"Tài liệu {index}"
+    )
+
+
+def render_sources(sources: list[dict], retrieval_source: str = "unknown") -> None:
+    """Hiển thị evidence mà không phụ thuộc cứng vào một schema metadata."""
+    if not sources:
+        return
+
+    with st.expander(f"📚 Xem {len(sources)} nguồn tham khảo", expanded=False):
+        st.caption(f"Phương thức truy xuất: {retrieval_source}")
+        for index, source in enumerate(sources, 1):
+            metadata = source.get("metadata") or {}
+            label = source_label(source, index)
+            doc_type = metadata.get("type") or metadata.get("doc_type") or "document"
+            url = metadata.get("url") or metadata.get("source_url")
+            raw_score = source.get("score")
+            try:
+                score_text = f" · relevance {float(raw_score):.3f}"
+            except (TypeError, ValueError):
+                score_text = ""
+
+            title = f"[{index}] {label}"
+            if url:
+                title = f'<a href="{url}" target="_blank">{title}</a>'
+            preview = str(source.get("content") or "Không có nội dung xem trước.")
+            if len(preview) > 500:
+                preview = preview[:500].rstrip() + "…"
+            st.markdown(
+                f"""<div class="source-card">
+                <strong>{title}</strong>
+                <div class="source-meta">{doc_type}{score_text}</div>
+                <div class="source-text">{preview}</div>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+
+
+def ask_pipeline(query: str, top_k: int) -> tuple[str, list[dict], str]:
+    """Điểm tích hợp duy nhất giữa giao diện và RAG pipeline của Role 2."""
+    from src.task10_generation import generate_with_citation
+
+    return normalize_response(generate_with_citation(query, top_k=top_k))
+
+
+initialize_state()
 
 with st.sidebar:
-    st.title("🎓 University Services RAG")
-    st.caption("Trợ lý hỏi đáp về dịch vụ và chính sách đại học (học phí, học bổng, ký túc xá, thư viện)")
+    st.title("🎓 Trợ lí tra cứu luật lao động trẻ")
+    st.caption("Trợ lý tra cứu hỏi đáp luật lao động dành cho người trẻ")
 
     st.divider()
-
-    st.subheader("💡 Câu hỏi gợi ý")
-    suggestions = [
-        "Học phí tại RMIT Vietnam là bao nhiêu?",
-        "Làm sao để đặt phòng học nhóm ở thư viện?",
-        "Điều kiện xin học bổng Academic Achievement?",
-        "Dịch vụ hỗ trợ chỗ ở cho sinh viên như thế nào?",
-        "Cách đăng ký học phần qua myRMIT?",
-    ]
-    for s in suggestions:
-        if st.button(s, use_container_width=True, key=f"sug_{s[:20]}"):
-            st.session_state["pending_query"] = s
+    st.subheader("Câu hỏi gợi ý")
+    for index, suggestion in enumerate(SUGGESTIONS):
+        if st.button(suggestion, key=f"suggestion_{index}", use_container_width=True):
+            st.session_state.pending_query = suggestion
 
     st.divider()
-    st.subheader("⚙️ Thiết lập")
-    top_k = st.slider("Số chunks retrieval (top_k)", 3, 10, 5)
+    st.subheader("Thiết lập tìm kiếm")
+    top_k = st.slider(
+        "Số tài liệu tham khảo được sử dụng (Top K)",
+        min_value=3,
+        max_value=10,
+        value=5,
+        help=(
+            "Chọn số đoạn tài liệu liên quan nhất mà hệ thống lấy để tạo câu trả lời. "
+            "Giá trị lớn giúp tăng độ bao phủ nhưng có thể làm câu trả lời chậm hơn."
+        ),
+    )
+    st.caption(f"Hệ thống sẽ sử dụng tối đa **{top_k} đoạn tài liệu** cho mỗi câu hỏi.")
+    st.caption("Semantic + BM25 → Reranking → PageIndex fallback")
 
     st.divider()
-    st.caption("**Kiến trúc hệ thống:**")
-    st.caption("Hybrid Retrieval (Semantic + BM25) → RRF Rerank → PageIndex Fallback → LLM Generation có Citation")
+    if st.button("🗑️ Xoá cuộc trò chuyện", use_container_width=True):
+        st.session_state.messages = []
+        st.session_state.pending_query = None
+        st.rerun()
+    st.caption("Câu trả lời được tạo từ tài liệu và có thể chưa hoàn toàn chính xác.")
 
-# =============================================================================
-# SESSION STATE
-# =============================================================================
+st.markdown(
+    """
+    <div class="hero">
+      <h1>Hỏi đáp tài liệu luật lao động trẻ</h1>
+      <p>Tra cứu thông tin của luật .</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-if "messages" not in st.session_state:
-    st.session_state.messages = []
-if "pending_query" not in st.session_state:
-    st.session_state.pending_query = None
+if not st.session_state.messages:
+    st.info(
+        "👋 Hãy nhập câu hỏi bên dưới hoặc chọn một câu hỏi gợi ý ở thanh bên. "
+        "Mỗi câu trả lời sẽ kèm các tài liệu đã được hệ thống sử dụng."
+    )
 
-# =============================================================================
-# MAIN CHAT AREA
-# =============================================================================
+for message_index, message in enumerate(st.session_state.messages):
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+        if message["role"] == "assistant":
+            render_sources(
+                message.get("sources", []),
+                message.get("retrieval_source", "unknown"),
+            )
 
-st.title("🎓 University Services RAG Chatbot")
-st.caption("Hệ thống hỏi đáp thông tin dịch vụ đại học (Học phí, Học bổng, Ký túc xá, Thư viện)")
-
-# Hiển thị lịch sử chat
-for msg in st.session_state.messages:
-    with st.chat_message(msg["role"]):
-        st.markdown(msg["content"])
-        if msg["role"] == "assistant" and "sources" in msg and msg["sources"]:
-            with st.expander(f"📚 Nguồn tham khảo ({len(msg['sources'])} chunks)"):
-                for i, src in enumerate(msg["sources"], 1):
-                    meta = src.get("metadata", {})
-                    source_name = meta.get("source", "Unknown")
-                    doc_type = meta.get("type", "unknown")
-                    score = src.get("score", 0)
-                    st.markdown(f"**[{i}] {source_name}** `{doc_type}` | score: `{score:.4f}`")
-                    st.text(src.get("content", "")[:300] + "...")
-                    st.divider()
-
-# =============================================================================
-# QUERY HANDLING
-# =============================================================================
-
-# Xử lý khi bấm nút gợi ý hoặc nhập câu hỏi mới
-user_input = st.chat_input("Nhập câu hỏi của bạn về chính sách/dịch vụ đại học...")
-query = user_input or st.session_state.pending_query
+typed_query = st.chat_input("Bạn muốn hỏi gì về luật lao động?")
+query = typed_query or st.session_state.pending_query
 
 if query:
+    query = query.strip()
     st.session_state.pending_query = None
+    if not query:
+        st.stop()
 
-    # Hiển thị câu hỏi của user
     st.session_state.messages.append({"role": "user", "content": query})
     with st.chat_message("user"):
         st.markdown(query)
 
-    # Sinh câu trả lời từ RAG Pipeline
     with st.chat_message("assistant"):
-        with st.spinner("Đang tìm kiếm tài liệu và tổng hợp câu trả lời..."):
+        with st.spinner("Đang tìm tài liệu phù hợp và tổng hợp câu trả lời…"):
             try:
-                # TODO (Học viên): Tích hợp hàm sinh câu trả lời từ Task 10
-                # Ví dụ:
-                # from src.task10_generation import generate_with_citation
-                # response = generate_with_citation(query, top_k=top_k)
-                # answer = response["answer"]
-                # sources = response.get("sources", [])
-
-                # Tạm thời mockup để test UI:
-                from src.task10_generation import generate_with_citation
-                response = generate_with_citation(query, top_k=top_k)
-                answer = response.get("answer", "Chưa thể trả lời.")
-                sources = response.get("sources", [])
-
+                answer, sources, retrieval_source = ask_pipeline(query, top_k)
             except NotImplementedError:
-                answer = "⚠️ **Task 10 chưa được implement.** Hãy hoàn thành `src/task10_generation.py` để kết nối pipeline vào UI!"
-                sources = []
-            except Exception as e:
-                answer = f"❌ **Lỗi khi chạy RAG Pipeline:** {e}"
-                sources = []
+                answer = (
+                    "⚠️ Pipeline đang được nhóm dữ liệu hoàn thiện. Giao diện đã sẵn sàng; "
+                    "sau khi Task 9–10 được triển khai, câu trả lời và nguồn sẽ xuất hiện tại đây."
+                )
+                sources, retrieval_source = [], "not-ready"
+            except Exception as error:
+                answer = (
+                    "❌ Không thể xử lý câu hỏi lúc này. Vui lòng kiểm tra dữ liệu, "
+                    f"vector store và API key.\n\nChi tiết kỹ thuật: `{error}`"
+                )
+                sources, retrieval_source = [], "error"
 
-            st.markdown(answer)
+        st.markdown(answer)
+        render_sources(sources, retrieval_source)
 
-            if sources:
-                with st.expander(f"📚 Nguồn tham khảo ({len(sources)} chunks)"):
-                    for i, src in enumerate(sources, 1):
-                        meta = src.get("metadata", {})
-                        source_name = meta.get("source", "Unknown")
-                        doc_type = meta.get("type", "unknown")
-                        score = src.get("score", 0)
-                        st.markdown(f"**[{i}] {source_name}** `{doc_type}` | score: `{score:.4f}`")
-                        st.text(src.get("content", "")[:300] + "...")
-                        st.divider()
-
-    st.session_state.messages.append({
-        "role": "assistant",
-        "content": answer,
-        "sources": sources,
-    })
+    st.session_state.messages.append(
+        {
+            "role": "assistant",
+            "content": answer,
+            "sources": sources,
+            "retrieval_source": retrieval_source,
+        }
+    )
+    st.rerun()
