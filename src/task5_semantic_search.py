@@ -23,7 +23,19 @@ def get_embedding_model():
     """Tải model một lần và tái sử dụng cho các truy vấn tiếp theo."""
     from sentence_transformers import SentenceTransformer
 
-    return SentenceTransformer(EMBEDDING_MODEL)
+    return SentenceTransformer(EMBEDDING_MODEL, local_files_only=True)
+
+
+@lru_cache(maxsize=1)
+def get_chroma_client():
+    """Keep the Chroma client alive while cached collections are in use."""
+    import chromadb
+
+    if not CHROMA_DIR.exists():
+        raise RuntimeError(
+            "ChromaDB is missing. Run: python -m src.task4_chunking_indexing"
+        )
+    return chromadb.PersistentClient(path=str(CHROMA_DIR))
 
 
 @lru_cache(maxsize=1)
@@ -37,7 +49,7 @@ def get_collection():
             "python -m src.task4_chunking_indexing"
         )
 
-    client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+    client = get_chroma_client()
     try:
         return client.get_collection(name=COLLECTION_NAME)
     except Exception as exc:
