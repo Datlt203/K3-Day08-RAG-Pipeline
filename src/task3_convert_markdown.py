@@ -9,12 +9,10 @@ OUTPUT_DIR = Path(__file__).parent.parent / "data" / "standardized"
 
 
 def convert_legal_docs():
-    """
-    Convert PDF/DOCX trong data/landing/legal/
-    sang Markdown.
-    """
+    """Convert PDF/DOCX files trong data/landing/legal/ sang markdown."""
 
     legal_dir = LANDING_DIR / "legal"
+
     output_dir = OUTPUT_DIR / "legal"
 
     output_dir.mkdir(
@@ -22,30 +20,27 @@ def convert_legal_docs():
         exist_ok=True
     )
 
-    if not legal_dir.exists():
-        print("⚠ Không tìm thấy thư mục legal/")
-        return
-
 
     md = MarkItDown()
 
 
+    if not legal_dir.exists():
+        print("Không tìm thấy folder legal")
+        return
+
+
     for filepath in legal_dir.iterdir():
 
-        if filepath.suffix.lower() not in (
+        if filepath.suffix.lower() in (
             ".pdf",
             ".docx",
             ".doc"
         ):
-            continue
 
+            print(
+                f"Converting legal: {filepath.name}"
+            )
 
-        print(
-            f"Converting: {filepath.name}"
-        )
-
-
-        try:
 
             result = md.convert(
                 str(filepath)
@@ -65,27 +60,17 @@ def convert_legal_docs():
 
 
             print(
-                f"  ✓ Saved: {output_path}"
-            )
-
-
-        except Exception as e:
-
-            print(
-                f"  ✗ Failed {filepath.name}: {e}"
+                f" ✓ Saved: {output_path}"
             )
 
 
 
 def convert_news_articles():
-    """
-    Convert JSON crawl từ Crawl4AI
-    sang Markdown.
-    """
+    """Convert JSON crawled articles sang markdown."""
 
     news_dir = LANDING_DIR / "news"
-    output_dir = OUTPUT_DIR / "news"
 
+    output_dir = OUTPUT_DIR / "news"
 
     output_dir.mkdir(
         parents=True,
@@ -93,27 +78,14 @@ def convert_news_articles():
     )
 
 
-    if not news_dir.exists():
-        print("⚠ Không tìm thấy thư mục news/")
-        return
-
-
-
     for filepath in news_dir.iterdir():
 
+        if filepath.suffix.lower() == ".json":
 
-        if filepath.suffix.lower() != ".json":
-            continue
+            print(
+                f"Converting news: {filepath.name}"
+            )
 
-
-
-        print(
-            f"Converting: {filepath.name}"
-        )
-
-
-
-        try:
 
             data = json.loads(
                 filepath.read_text(
@@ -122,44 +94,21 @@ def convert_news_articles():
             )
 
 
-            title = data.get(
-                "title",
-                "Unknown"
+            header = (
+                f"# {data.get('title','Unknown')}\n\n"
+                f"**Source:** {data.get('url','N/A')}\n\n"
+                f"**Crawled:** {data.get('date_crawled','N/A')}\n\n"
+                "---\n\n"
             )
 
 
-            url = data.get(
-                "url",
-                "N/A"
+            content = (
+                header +
+                data.get(
+                    "content_markdown",
+                    ""
+                )
             )
-
-
-            crawl_date = data.get(
-                "date_crawled",
-                "N/A"
-            )
-
-
-            content = data.get(
-                "content_markdown",
-                ""
-            )
-
-
-            markdown_content = f"""
-# {title}
-
-
-**Source:** {url}
-
-
-**Crawled:** {crawl_date}
-
-
----
-
-{content}
-"""
 
 
             output_path = (
@@ -169,20 +118,13 @@ def convert_news_articles():
 
 
             output_path.write_text(
-                markdown_content.strip(),
+                content,
                 encoding="utf-8"
             )
 
 
             print(
-                f"  ✓ Saved: {output_path}"
-            )
-
-
-        except Exception as e:
-
-            print(
-                f"  ✗ Failed {filepath.name}: {e}"
+                f" ✓ Saved: {output_path}"
             )
 
 

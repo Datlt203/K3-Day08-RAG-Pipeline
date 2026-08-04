@@ -32,35 +32,32 @@ def setup_directory():
 # TODO: Điền danh sách URL bài viết cần crawl
 ARTICLE_URLS = [
     # Ví dụ (trang công khai RMIT Vietnam):
-    "https://thuvienphapluat.vn/phap-luat/huong-dan-lap-hop-dong-lam-viec-xac-dinh-thoi-han-cua-vien-chuc-theo-nghi-dinh-259-tu-0172026-tai-m-282173.html",
-    "https://thuvienphapluat.vn/phap-luat/lao-dong-nam-nghi-viec-khi-vo-sinh-con-tien-bhxh-duoc-bao-nhieu-neu-dong-bhxh-tren-muc-luong-15-tri-426336-284007.html",
-    "https://thuvienphapluat.vn/phap-luat/nguoi-duoc-tuyen-dung-vao-lam-vien-chuc-phai-dap-ung-yeu-cau-gi-theo-nghi-dinh-2592026ndcp-chi-tiet-283837.html",
-    "https://thuvienphapluat.vn/phap-luat/tien-luong-lam-them-gio-lam-viec-vao-ban-dem-vuot-muc-co-duoc-mien-thue-tncn-khong-theo-nghi-dinh-2-135711-283811.html",
-    "https://thuvienphapluat.vn/phap-luat/cach-tinh-tro-cap-thoi-viec-nam-2026-nhu-the-nao-tro-cap-thoi-viec-nam-2026-duoc-nhan-bao-nhieu-645449-284055.html",
-    "https://thuvienphapluat.vn/phap-luat/tien-luong-lam-them-gio-co-tinh-thue-tncn-khong-2026-quy-dinh-thue-tncn-doi-voi-tien-luong-lam-them-457901-283196.html",
-    "https://thuvienphapluat.vn/phap-luat/ho-tro-phap-luat/khi-nao-bi-truy-thu-thue-thu-nhap-ca-nhan-2026-thu-nhap-bao-nhieu-thi-phai-dong-thue-thu-nhap-ca-nh-295400-284094.html",
+    "https://xaydungchinhsach.chinhphu.vn/khao-sat-tinh-hinh-lao-dong-tien-luong-thu-nhap-xay-dung-phuong-an-de-xuat-dieu-chinh-tien-luong-toi-thieu-vung-2026-11926022514221119.htm",
+    "https://xaydungchinhsach.chinhphu.vn/thong-tu-003-2025-tt-bnv-huong-dan-thuc-hien-quan-ly-lao-dong-tien-luong-thu-lao-tien-thuong-trong-dnnn-119250506190319666.htm",
+    "https://xaydungchinhsach.chinhphu.vn/tu-15-4-bai-bo-11-nghi-dinh-ve-quan-ly-lao-dong-tien-luong-tien-thuong-119250313111222321.htm",
+    "https://xaydungchinhsach.chinhphu.vn/tu-15-4-bai-bo-11-nghi-dinh-ve-quan-ly-lao-dong-tien-luong-tien-thuong-119250313111222321.htm",
+    "https://xaydungchinhsach.chinhphu.vn/de-xuat-quy-dinh-quan-ly-lao-dong-tien-luong-thu-lao-tien-thuong-trong-doanh-nghiep-nha-nuoc-119250402082337237.htm",
+    "https://xaydungchinhsach.chinhphu.vn/de-xuat-quy-dinh-quan-ly-lao-dong-tien-luong-thu-lao-tien-thuong-trong-doanh-nghiep-nha-nuoc-119250402082337237.htm",
+    "https://xaydungchinhsach.chinhphu.vn/bo-noi-vu-giup-chinh-phu-thong-nhat-quan-ly-nha-nuoc-ve-lao-dong-tien-luong-va-bhxh-119250224175033355.htm",
 ]
 
 
 async def crawl_article(url: str) -> dict:
-    """
-    Crawl một bài viết và trả về dict chứa metadata + content.
-    """
 
     from crawl4ai import AsyncWebCrawler
 
     async with AsyncWebCrawler() as crawler:
+
         result = await crawler.arun(
             url=url
         )
 
+
+        print("SUCCESS:", result.success)
+
         if not result.success:
-            return {
-                "url": url,
-                "title": "Crawl failed",
-                "date_crawled": datetime.now().isoformat(),
-                "content_markdown": ""
-            }
+            print("ERROR:", result.error_message)
+
 
         return {
             "url": url,
@@ -69,7 +66,7 @@ async def crawl_article(url: str) -> dict:
                 "Unknown"
             ),
             "date_crawled": datetime.now().isoformat(),
-            "content_markdown": result.markdown
+            "content_markdown": result.markdown or ""
         }
 
 
@@ -84,7 +81,14 @@ async def crawl_all():
         # Lưu file JSON
         filename = f"article_{i:02d}.json"
         filepath = DATA_DIR / filename
-        filepath.write_text(json.dumps(article, ensure_ascii=False, indent=2))
+        filepath.write_text(
+    json.dumps(
+        article,
+        ensure_ascii=False,
+        indent=2
+    ),
+    encoding="utf-8"
+)
         print(f"  ✓ Saved: {filepath}")
 
 
