@@ -328,10 +328,12 @@ def rerank(
 
 
     elif method == "rrf":
-
-        raise ValueError(
-            "RRF requires multiple ranked lists"
-        )
+        if not candidates:
+            return []
+        if isinstance(candidates[0], list):
+            return rerank_rrf(candidates, top_k)
+        else:
+            return rerank_rrf([candidates], top_k)
 
 
     else:
