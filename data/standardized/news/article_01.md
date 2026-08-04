@@ -2,7 +2,7 @@
 
 **Source:** https://xaydungchinhsach.chinhphu.vn/khao-sat-tinh-hinh-lao-dong-tien-luong-thu-nhap-xay-dung-phuong-an-de-xuat-dieu-chinh-tien-luong-toi-thieu-vung-2026-11926022514221119.htm
 
-**Crawled:** 2026-08-04T12:09:56.808619
+**Crawled:** 2026-08-04T15:11:50.063514
 
 ---
 

@@ -2,7 +2,7 @@
 
 **Source:** https://xaydungchinhsach.chinhphu.vn/tu-15-4-bai-bo-11-nghi-dinh-ve-quan-ly-lao-dong-tien-luong-tien-thuong-119250313111222321.htm
 
-**Crawled:** 2026-08-04T12:10:06.264466
+**Crawled:** 2026-08-04T15:11:56.806188
 
 ---
 

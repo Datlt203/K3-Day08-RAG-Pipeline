@@ -2,7 +2,7 @@
 
 **Source:** https://xaydungchinhsach.chinhphu.vn/thong-tu-003-2025-tt-bnv-huong-dan-thuc-hien-quan-ly-lao-dong-tien-luong-thu-lao-tien-thuong-trong-dnnn-119250506190319666.htm
 
-**Crawled:** 2026-08-04T12:10:01.775304
+**Crawled:** 2026-08-04T15:11:53.604892
 
 ---
 
